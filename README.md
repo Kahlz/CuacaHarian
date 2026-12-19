@@ -29,3 +29,23 @@ Buka `index.html` langsung di browser, atau deploy ke GitHub Pages.
 ## Deploy (GitHub Pages)
 
 CI di `.github/workflows/pages.yml` — deploy otomatis saat push ke `main`.
+
+## Arsitektur
+
+```mermaid
+flowchart LR
+  A[index.html] --> B[Open-Meteo<br>Geocoding API<br>/geocoding-api]
+  A --> C[Open-Meteo<br>Forecast API<br>/forecast<br>hourly, 1 hari]
+  B --> D[pick lokasi #1<br>lat,lon]
+  D --> C
+  C --> E[render grid jam<br>suhu/hujan/angin/ikon]
+  E --> F[localStorage<br>key: cuacaHarian.last<br>lokasi terakhir]
+  F --> B
+  G[.github/workflows/pages.yml] --> H[GitHub Pages]
+  A --> H
+```
+
+- `index.html` — satu-satunya asset; markup + CSS + JS.
+- Data: Open-Meteo (gratis, tanpa API key). Geocoding → lat/lon → forecast hourly.
+- `localStorage` key `cuacaHarian.last` simpan kota terakhir; reload auto-muat.
+- GitHub Pages via Actions deploy `index.html` setelah push.
