@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cuaca Harian</title>
+<style>
+:root{--bg:#04121f;--card:#0d1f35;--acc:#4dd0e1;--txt:#e8f4ff;--mut:#6d8ba6;--sun:#ffd54f;--cloud:#90a4ae;--rain:#42a5f5;--thunder:#ba68c8}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(--txt);min-height:100vh;padding:24px 16px}
+.wrap{max-width:720px;margin:0 auto}
+h1{font-size:1.5rem;margin-bottom:4px}
+.sub{color:var(--mut);font-size:.85rem;margin-bottom:16px}
+.controls{display:flex;gap:8px;margin-bottom:20px}
+.controls input{flex:1;background:var(--card);border:1px solid #1e3a5f;color:var(--txt);padding:12px 14px;border-radius:10px;font-size:.95rem}
+.controls input:focus{outline:none;border-color:var(--acc)}
+.controls button{background:var(--acc);color:#04121f;border:none;padding:12px 20px;border-radius:10px;font-weight:700;cursor:pointer}
+.loc{font-size:.9rem;color:var(--acc);margin-bottom:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:10px}
+.hour{background:var(--card);border:1px solid #1e3a5f;border-radius:12px;padding:10px;text-align:center}
+.hour.now{border:2px solid var(--sun);box-shadow:0 0 12px rgba(255,213,79,.35)}
+.h-label{font-size:.75rem;color:var(--mut);font-weight:600}
+.h-icon{font-size:2rem;margin:6px 0}
+.h-temp{font-size:1.1rem;font-weight:700}
+.h-rain{font-size:.75rem;color:var(--rain);margin-top:4px}
+.h-wind{font-size:.7rem;color:var(--mut)}
+.msg{padding:30px 16px;text-align:center;color:var(--mut)}
+.msg.error{color:#ff8a80}
+.loading{padding:40px;text-align:center;font-size:1.1rem}
+.legend{margin-top:20px;padding:12px;background:var(--card);border-radius:10px;font-size:.75rem;color:var(--mut);line-height:1.7}
+.legend b{color:var(--txt)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Cuaca Harian</h1>
+<p class="sub">Prediksi cuaca jam demi jam untuk lokasi pilihan. Data: Open-Meteo (gratis, tanpa API key).</p>
+<div class="controls">
+<input id="loc" placeholder="Kota/desa, misal: Bandung, Jawa Barat" value="Jakarta">
+<button id="btn">Cari</button>
+</div>
+<div class="loc" id="locLabel"></div>
+<div id="out"><div class="loading">Memuat...</div></div>
+<div class="legend"><b>Keterangan:</b> ☀️ cerah &middot; ⛅ berawan &middot; 🌧️ hujan &middot; ⛈️ petir &middot; 🌫️ kabut &middot; 🌩️ badai &middot; <b>pinggiran kuning</b> = jam sekarang</div>
+</div>
+<script>
+const out=document.getElementById('out');
+const locLabel=document.getElementById('locLabel');
+let state={};
+function weatherIcon(code){
+  if(code===0)return{ic:'☀️',lab:'Cerah'};
+  if(code===1)return{ic:'🌤️',lab:'Cerah-sebagian'};
+  if(code===2)return{ic:'⛅',lab:'Berawan sebagian'};
+  if(code===3)return{ic:'☁️',lab:'Berawan'};
+  if(code===45||code===48)return{ic:'🌫️',lab:'Kabut'};
+  if(code===51||code===53||code===55||code===61||code===63||code===65||code===80||code===81||code===82)return{ic:'🌧️',lab:'Hujan'};
+  if(code===56||code===57)return{ic:'🌨️',lab:'Hujan salju'};
+  if(code===66||code===67)return{ic:'🌨️',lab:'Salju'};
+  if(code===71||code===73||code===75||code===77)return{ic:'❄️',lab:'Salju'};
+  if(code===85||code===86)return{ic:'🌨️',lab:'Hujan salju'};
+  if(code===95||code===96)return{ic:'⛈️',lab:'Petir'};
+  if(code===99)return{ic:'⛈️',lab:'Petir'};
+  return{ic:'⛅',lab:'Berawan'};
+}
+async function geocode(q){
+  const u=`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=5&language=id&format=json`;
+  const r=await fetch(u);const d=await r.json();
+  if(!d.results||!d.results.length)throw new Error('Lokasi tidak ditemukan. Coba nama lain, misal "Depok" bukan "Depok kota".');
+  return d.results;
+}
+async function weather(lat,lon){
+  const u=`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=temperature_2m,relative_humidity_2m,precipitation_probability,weather_code,wind_speed_10m&timezone=auto&forecast_days=1`;
+  const r=await fetch(u);const d=await r.json();
+  return d;
+}
+async function load(q){
+  out.innerHTML='<div class="loading">Memuat...</div>';
+  try{
+    const locs=await geocode(q);
+    const loc=locs[0];
+    const w=await weather(loc.latitude,loc.longitude);
+    state={q,loc,w};
+    render();
+    try{localStorage.setItem('cuacaHarian.last',JSON.stringify({q,lat:loc.latitude,lon:loc.longitude,name:loc.name}));}catch(e){}
+  }catch(e){
+    out.innerHTML=`<div class="msg error">Gagal: ${e.message}</div>`;
+  }
+}
+function render(){
+  if(!state.w)return;
+  const{loc,w}=state;
+  locLabel.textContent=`📍 ${loc.name}, ${loc.admin1||''} ${loc.country||''}`;
+  const h=w.hourly;
+  const nowIdx=h.time.findIndex(t=>t.slice(0,13)>=new Date().toISOString().slice(0,13));
+  const start=nowIdx<0?0:nowIdx;
+  out.innerHTML='<div class="grid" id="grid"></div>';
+  const grid=document.getElementById('grid');
+  for(let i=start;i<h.time.length;i++){
+    const t=h.time[i].slice(11,16);
+    const c=h.time[i].slice(11,13);
+    const isNow=i===start;
+    const temp=Math.round(h.temperature_2m[i]);
+    const rain=Math.round(h.precipitation_probability[i]||0);
+    const wind=Math.round(h.wind_speed_10m[i]);
+    const {ic,lab}=weatherIcon(h.weather_code[i]);
+    const d=document.createElement('div');
+    d.className='hour'+(isNow?' now':'');
+    d.innerHTML=`<div class="h-label">${t}${isNow?' (sekarang)':''}</div><div class="h-icon">${ic}</div><div class="h-temp">${temp}°C</div><div class="h-rain">💧 ${rain}%</div><div class="h-wind">🌬️ ${wind} km/j</div>`;
+    grid.append(d);
+  }
+}
+document.getElementById('btn').onclick=()=>{
+  const q=document.getElementById('loc').value.trim();
+  if(q)load(q);
+};
+document.getElementById('loc').addEventListener('keydown',e=>{
+  if(e.key==='Enter'){e.preventDefault();document.getElementById('btn').click();}
+});
+// restore last location
+try{
+  const last=JSON.parse(localStorage.getItem('cuacaHarian.last')||'null');
+  if(last){document.getElementById('loc').value=last.q;load(last.q);}
+  else load(document.getElementById('loc').value);
+}catch(e){load(document.getElementById('loc').value);}
+</script>
+</body>
+</html>
